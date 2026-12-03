@@ -1,0 +1,1135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f8fc">
+  <title>Segmentation | Quality dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="./audit-data.js"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17233a;
+      --muted: #6d7890;
+      --line: #dce2ed;
+      --blue: #1687f8;
+      --blue-dark: #0754aa;
+      --canvas: #f7f8fc;
+      --surface: #fff;
+      --soft-blue: #eef5ff;
+      --green: #2e9b64;
+      --orange: #eb4402;
+      --shadow: 0 8px 26px rgb(25 48 82 / 5%);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      font: 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    button, input, select { font: inherit; }
+    button, select { cursor: pointer; }
+    button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+      outline: 3px solid rgb(22 135 248 / 30%);
+      outline-offset: 2px;
+    }
+
+    .topbar {
+      position: sticky;
+      z-index: 5;
+      top: 0;
+      height: 66px;
+      padding: 0 max(24px, calc((100vw - 1200px) / 2));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      background: rgb(255 255 255 / 96%);
+      border-bottom: 1px solid var(--line);
+      backdrop-filter: blur(12px);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      color: var(--ink);
+      font-size: 17px;
+      font-weight: 750;
+      letter-spacing: -.035em;
+      white-space: nowrap;
+    }
+
+    .brand-mark {
+      display: grid;
+      width: 31px;
+      height: 31px;
+      place-items: center;
+      color: white;
+      background: linear-gradient(145deg, #39a2ff, #0863c5);
+      border-radius: 9px;
+      box-shadow: 0 4px 10px rgb(22 135 248 / 22%);
+    }
+
+    .brand-mark svg { width: 18px; height: 18px; }
+
+    .nav {
+      display: flex;
+      height: 100%;
+      align-items: stretch;
+      gap: 7px;
+    }
+
+    .nav button {
+      position: relative;
+      padding: 0 13px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .nav button:hover { color: var(--blue-dark); }
+    .nav button.active { color: var(--blue-dark); }
+    .nav button.active::after {
+      position: absolute;
+      right: 12px;
+      bottom: 0;
+      left: 12px;
+      height: 2px;
+      background: var(--blue);
+      border-radius: 2px 2px 0 0;
+      content: "";
+    }
+
+    .button {
+      display: inline-flex;
+      min-height: 36px;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 0 13px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: var(--surface);
+      color: #34425d;
+      font-weight: 650;
+      transition: background .15s, border-color .15s, transform .15s;
+      white-space: nowrap;
+    }
+
+    .button:hover { border-color: #9fb6d3; background: #f8fbff; }
+    .button:active { transform: translateY(1px); }
+    .button-primary {
+      border-color: var(--blue-dark);
+      background: var(--blue-dark);
+      color: #fff;
+    }
+    .button-primary:hover { border-color: #06488f; background: #06488f; }
+    .button svg { width: 16px; height: 16px; }
+
+    .mobile-import { display: none; }
+    main { width: min(1200px, calc(100% - 48px)); margin: 29px auto 54px; }
+    .page { display: none; }
+    .page.active { display: block; animation: appear .2s ease-out; }
+    @keyframes appear { from { opacity: .65; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+    .page-heading {
+      display: flex;
+      min-height: 50px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      margin-bottom: 18px;
+    }
+    .heading-left { display: flex; align-items: center; gap: 11px; }
+    h1 { margin: 0; font-size: clamp(24px, 3vw, 31px); line-height: 1.15; letter-spacing: -.045em; }
+    h2 { margin: 0; font-size: 14px; letter-spacing: -.01em; }
+    .eyebrow { color: var(--muted); font-size: 12px; }
+    .subtle-badge, .risk-badge, .success-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px;
+      border-radius: 5px;
+      font-size: 10px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .subtle-badge { background: #eef1f7; color: #59667d; }
+    .risk-badge { background: #fff0e8; color: #b94d25; }
+    .success-badge { background: #eaf7ef; color: #237b4d; }
+    .heading-actions { display: flex; align-items: center; gap: 9px; }
+
+    .filters { display: flex; align-items: center; gap: 8px; }
+    .field, .select {
+      min-height: 36px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: white;
+      color: #35435c;
+    }
+    .select { min-width: 175px; }
+    .date-field { width: 146px; }
+    .filter-icon { width: 16px; color: #748199; }
+
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 13px;
+    }
+    .metric, .panel {
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+    .metric { min-height: 103px; padding: 16px 17px; }
+    .metric-label { color: #53617a; font-size: 12px; font-weight: 550; }
+    .metric-value { margin-top: 5px; font-size: 27px; font-weight: 700; line-height: 1.15; letter-spacing: -.04em; }
+    .metric-note { margin-top: 5px; color: var(--muted); font-size: 11px; }
+    .metric-note strong { color: var(--green); font-weight: 650; }
+    .metric.compact .metric-value { font-size: 15px; letter-spacing: -.02em; }
+
+    .chart-grid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 12px; margin-bottom: 13px; }
+    .panel { padding: 15px; }
+    .panel-heading {
+      display: flex;
+      min-height: 24px;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .panel-meta { color: var(--muted); font-size: 11px; white-space: nowrap; }
+    .legend { display: flex; flex-wrap: wrap; gap: 13px; margin-top: 4px; color: var(--muted); font-size: 11px; }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
+    .dot.navy { background: #283db5; }
+    .chart { width: 100%; height: 250px; overflow: visible; }
+    .chart text { fill: #748199; font: 10px Inter, ui-sans-serif, system-ui, sans-serif; }
+    .chart .grid-line { stroke: #e8ecf3; stroke-dasharray: 3 4; }
+    .chart .axis-line { stroke: #dce2ed; }
+    .chart .bar { fill: var(--blue); }
+    .chart .line { fill: none; stroke: #293bb0; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+    .chart .point { fill: #293bb0; stroke: white; stroke-width: 1.5; }
+    .chart .bar-label { fill: #35435c; font-weight: 700; }
+
+    .error-list { display: grid; gap: 16px; padding: 9px 0 3px; }
+    .error-item-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; font-size: 11px; }
+    .error-name { overflow: hidden; color: #34425a; text-overflow: ellipsis; white-space: nowrap; }
+    .error-count { flex: 0 0 auto; color: #53617a; }
+    .progress { height: 7px; overflow: hidden; border-radius: 99px; background: #e9edf4; }
+    .progress > span { display: block; height: 100%; border-radius: inherit; background: var(--blue); }
+    .table-panel { padding: 0; overflow: hidden; }
+    .table-head { display: flex; min-height: 51px; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+    .table-title { display: flex; align-items: baseline; gap: 8px; }
+    .table-wrap { width: 100%; overflow: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; white-space: nowrap; }
+    th { padding: 9px 10px; background: #f2f5fb; color: #59667c; font-size: 10px; font-weight: 700; }
+    td { padding: 8px 10px; border-top: 1px solid #edf0f5; color: #39465d; font-size: 11px; }
+    tbody tr:hover { background: #f8fbff; }
+    .rate-cell { min-width: 92px; text-align: right; font-weight: 700; }
+    .rate-high { background: #fff0e9; color: #b9522a; }
+    .rate-medium { background: #fff8e9; color: #a76d13; }
+    .rate-low { background: #edf8ef; color: #28774b; }
+    .tag { display: inline-block; margin: 1px 3px 1px 0; padding: 3px 6px; border-radius: 4px; background: #eef1f6; color: #56637a; font-size: 10px; }
+    .search { width: 215px; min-height: 34px; padding: 0 10px 0 31px; border: 1px solid var(--line); border-radius: 6px; background: white; color: var(--ink); }
+    .search-wrap { position: relative; }
+    .search-wrap svg { position: absolute; top: 9px; left: 10px; width: 15px; height: 15px; color: #8792a6; }
+    .empty-state { padding: 28px !important; color: var(--muted); text-align: center; }
+    .operator-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 13px; align-items: start; }
+    .operator-table td:first-child { font-weight: 600; }
+    .operator-table .rate-cell { min-width: 82px; }
+
+    .weekly-report-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(235px, .76fr) minmax(380px, 1.28fr);
+      grid-template-rows: 370px 305px;
+      gap: 13px;
+      align-items: stretch;
+    }
+    .weekly-issue-panel { grid-column: 1; grid-row: 1; }
+    .weekly-controls { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; gap: 10px; }
+    .weekly-operators { grid-column: 3; grid-row: 1 / span 2; min-width: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+    .weekly-trend-panel { grid-column: 1 / span 2; grid-row: 2; min-width: 0; }
+    .weekly-filter-panel { padding: 13px; }
+    .weekly-filter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 11px; }
+    .weekly-filter-grid label { display: grid; min-width: 0; gap: 5px; color: #53617a; font-size: 10px; font-weight: 600; }
+    .weekly-filter-grid input { width: 100%; min-width: 0; min-height: 32px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; color: #35435c; }
+    .week-slider { display: grid; gap: 5px; margin-top: 10px; color: #53617a; font-size: 10px; }
+    .week-slider-head { display: flex; justify-content: space-between; gap: 8px; }
+    .week-slider input { width: 100%; accent-color: var(--blue-dark); }
+    .week-slider input:disabled { opacity: .5; }
+    .weekly-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+    .weekly-kpi { display: grid; min-height: 88px; align-content: center; justify-items: center; gap: 4px; padding: 10px 6px; border: 1px solid var(--line); border-radius: 6px; background: white; text-align: center; }
+    .weekly-kpi:last-child { grid-column: 1 / span 2; width: min(80%, 210px); justify-self: center; }
+    .weekly-kpi span { color: #53617a; font-size: 11px; }
+    .weekly-kpi strong { font-size: 25px; line-height: 1.1; letter-spacing: -.04em; }
+    .weekly-kpi:last-child strong { font-size: 26px; }
+    .weekly-operators .table-head { flex-wrap: wrap; }
+    .weekly-operators .table-wrap { flex: 1; max-height: 665px; }
+    .weekly-operators table { width: 100%; min-width: 0; table-layout: fixed; }
+    .weekly-operators th, .weekly-operators td { padding: 7px 6px; font-size: 10px; }
+    .weekly-operators th { position: sticky; z-index: 1; top: 0; }
+    .weekly-operators th:first-child, .weekly-operators td:first-child { width: 40%; }
+    .weekly-operators th:not(:first-child), .weekly-operators td:not(:first-child) { width: 20%; }
+    .weekly-operators td:first-child { max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .weekly-operators th:not(:first-child), .weekly-operators td:not(:first-child) { text-align: right; }
+    .sortable-heading { padding: 0; border: 0; background: transparent; color: inherit; font-size: inherit; font-weight: inherit; }
+    .sortable-heading:hover { color: var(--blue-dark); }
+    .frequency-chart { height: 300px; }
+    .weekly-trend-chart { height: 250px; }
+    .chart-label { cursor: pointer; }
+    .chart-label:hover { fill: var(--blue-dark) !important; }
+    .weekly-updated { margin-top: auto; padding-top: 8px; color: var(--muted); font-size: 10px; }
+
+    .import-layout { display: grid; grid-template-columns: minmax(0, .86fr) minmax(0, 1.5fr); gap: 14px; align-items: start; }
+    .upload-panel, .mapping-panel { padding: 17px; }
+    .drop-zone {
+      display: flex;
+      min-height: 170px;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 14px;
+      border: 1px dashed #6ba5ed;
+      border-radius: 7px;
+      background: #f7faff;
+      color: #41506a;
+      text-align: center;
+      cursor: pointer;
+    }
+    .drop-zone:hover, .drop-zone.dragging { border-color: var(--blue-dark); background: #edf5ff; }
+    .drop-zone svg { width: 28px; height: 28px; color: var(--blue-dark); }
+    .drop-zone strong { font-size: 12px; }
+    .drop-zone span { color: var(--muted); font-size: 10px; }
+    .upload-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 13px; }
+    .control-group { display: grid; gap: 5px; color: #59667c; font-size: 10px; font-weight: 650; }
+    .control-group .select { width: 100%; min-width: 0; min-height: 34px; font-size: 11px; }
+    .file-status { min-height: 17px; margin-top: 10px; color: var(--muted); font-size: 11px; }
+    .mapping-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 13px 0; }
+    .summary-chip { min-width: 0; padding: 9px; border: 1px solid var(--line); border-radius: 6px; background: #f8f9fc; }
+    .summary-chip span { display: block; color: var(--muted); font-size: 9px; }
+    .summary-chip strong { display: block; margin-top: 2px; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+    .mapping-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+    .mapping-item { display: flex; align-items: center; justify-content: space-between; gap: 7px; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+    .mapping-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mapping-item small { color: var(--muted); font-size: 9px; }
+    .mapping-item svg { flex: 0 0 auto; width: 13px; height: 13px; color: var(--green); }
+    .preview-panel { margin-top: 13px; }
+    .section-note { margin: 5px 0 0; color: var(--muted); font-size: 11px; }
+    .inline-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .notice { margin-top: 12px; padding: 10px 12px; border: 1px solid #dceafd; border-radius: 6px; background: #f2f7ff; color: #466184; font-size: 11px; }
+    .toast { position: fixed; z-index: 9; right: 22px; bottom: 20px; max-width: min(360px, calc(100vw - 32px)); padding: 12px 15px; border-radius: 7px; background: #19304e; color: white; box-shadow: 0 8px 30px rgb(20 37 60 / 20%); opacity: 0; transform: translateY(10px); pointer-events: none; transition: .2s; }
+    .toast.show { opacity: 1; transform: none; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; clip-path: inset(50%); }
+
+    @media (max-width: 900px) {
+      .topbar { padding: 0 20px; gap: 10px; }
+      .nav { gap: 0; }
+      .nav button { padding: 0 9px; font-size: 12px; }
+      .topbar > .button { padding: 0 10px; font-size: 12px; }
+      main { width: min(100% - 36px, 760px); margin-top: 22px; }
+      .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .operator-layout { grid-template-columns: 1fr; }
+      .operator-layout .filters { justify-content: flex-start; }
+      .import-layout { grid-template-columns: 1fr; }
+      .weekly-report-grid { grid-template-columns: minmax(0, 1fr) minmax(220px, .85fr); grid-template-rows: auto auto auto; }
+      .weekly-issue-panel { grid-column: 1; grid-row: 1; }
+      .weekly-controls { grid-column: 2; grid-row: 1; }
+      .weekly-operators { grid-column: 1 / span 2; grid-row: 3; }
+      .weekly-operators .table-wrap { max-height: 430px; }
+      .weekly-trend-panel { grid-column: 1 / span 2; grid-row: 2; }
+    }
+    @media (max-width: 640px) {
+      .topbar { height: auto; min-height: 60px; flex-wrap: wrap; padding: 10px 16px 0; gap: 6px 12px; }
+      .brand { font-size: 15px; }
+      .brand-mark { width: 28px; height: 28px; }
+      .topbar > .button { display: none; }
+      .mobile-import { display: inline-flex; min-height: 32px; padding: 0 9px; font-size: 11px; }
+      .nav { order: 3; width: 100%; height: 40px; justify-content: space-between; overflow-x: auto; }
+      .nav button { flex: 1 0 auto; padding: 0 8px; font-size: 11px; }
+      .nav button.active::after { right: 7px; left: 7px; }
+      main { width: calc(100% - 28px); margin-top: 20px; }
+      .page-heading { align-items: flex-start; flex-direction: column; gap: 12px; margin-bottom: 14px; }
+      .page-heading .heading-actions { width: 100%; flex-wrap: wrap; }
+      h1 { font-size: 25px; }
+      .heading-actions .select { flex: 1; min-width: 145px; }
+      .filters { width: 100%; flex-wrap: wrap; }
+      .date-field { flex: 1; min-width: 120px; }
+      .metric { min-height: 91px; padding: 12px; }
+      .metric-value { font-size: 23px; }
+      .metric.compact .metric-value { font-size: 14px; }
+      .chart-grid { grid-template-columns: 1fr; }
+      .chart { height: 220px; }
+      .panel { padding: 12px; }
+      .table-head { align-items: flex-start; flex-direction: column; }
+      .search, .search-wrap { width: 100%; }
+      .table-panel .table-head .search-wrap { width: min(100%, 290px); }
+      .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .mapping-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .upload-controls { grid-template-columns: 1fr; }
+      .weekly-report-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+      .weekly-issue-panel, .weekly-controls, .weekly-operators, .weekly-trend-panel { grid-column: 1; grid-row: auto; }
+      .weekly-kpi { min-height: 76px; }
+      .weekly-operators .table-wrap { max-height: 390px; }
+      .frequency-chart, .weekly-trend-chart { height: 225px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Segmentation home" data-page-link="dashboard">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 18V6m0 12h16M8 14l3-4 3 2 5-6"/><path d="M16 6h3v3"/></svg>
+      </span>
+      Segmentation
+    </a>
+    <nav class="nav" aria-label="Main navigation">
+      <button type="button" data-page-link="dashboard">Dashboard</button>
+      <button type="button" data-page-link="operator" class="active">Operator Detail</button>
+      <button type="button" data-page-link="weekly">Weekly Report</button>
+      <button type="button" data-page-link="import">Import Data</button>
+    </nav>
+    <button class="button button-primary" type="button" data-page-link="import">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 15V3m0 0L8 7m4-4 4 4M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/></svg>
+      Import Excel (.xlsx)
+    </button>
+    <button class="button button-primary mobile-import" type="button" data-page-link="import">Import Excel</button>
+  </header>
+
+  <main>
+    <section class="page" id="page-dashboard" aria-labelledby="dashboard-title">
+      <div class="page-heading">
+        <div class="heading-left">
+          <div><h1 id="dashboard-title">Quality dashboard</h1><div class="eyebrow">A clear view of your team's segmentation quality</div></div>
+          <span class="subtle-badge" id="dashboard-period">CSV snapshot</span>
+        </div>
+        <div class="heading-actions">
+          <select class="select" id="dashboard-operator" aria-label="Filter by operator"><option value="">All operators</option></select>
+          <button type="button" class="button" data-page-link="import">＋ Import data</button>
+        </div>
+      </div>
+      <div class="metric-grid" id="dashboard-metrics"></div>
+      <div class="chart-grid">
+        <article class="panel">
+          <div class="panel-heading"><div><h2>Daily error count &amp; audits</h2><div class="legend"><span><i class="dot"></i> Mistakes</span><span><i class="dot navy"></i> Error rate</span></div></div><span class="panel-meta" id="dashboard-days"></span></div>
+          <div id="dashboard-chart"></div>
+        </article>
+        <article class="panel">
+          <div class="panel-heading"><h2>Most common errors</h2><span class="panel-meta" id="dashboard-error-total"></span></div>
+          <div class="error-list" id="dashboard-errors"></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="page active" id="page-operator" aria-labelledby="operator-title">
+      <div class="page-heading">
+        <div class="heading-left">
+          <h1 id="operator-title">Operator error detail</h1>
+          <span class="risk-badge" id="operator-risk">High risk</span>
+        </div>
+        <div class="heading-actions filters">
+          <label class="sr-only" for="operator-select">Select operator</label>
+          <select class="select" id="operator-select"><option value="">All operators</option></select>
+          <label class="sr-only" for="operator-start">Start date</label>
+          <input class="field date-field" id="operator-start" type="date">
+          <label class="sr-only" for="operator-end">End date</label>
+          <input class="field date-field" id="operator-end" type="date">
+        </div>
+      </div>
+      <div class="metric-grid" id="operator-metrics"></div>
+      <div class="chart-grid">
+        <article class="panel">
+          <div class="panel-heading"><div><h2>Daily error count &amp; audits</h2><div class="legend"><span><i class="dot"></i> Daily error count</span><span><i class="dot navy"></i> Daily error rate %</span></div></div><span class="panel-meta" id="operator-days"></span></div>
+          <div id="operator-chart"></div>
+        </article>
+        <article class="panel">
+          <div class="panel-heading"><h2>Common errors identified</h2><span class="panel-meta" id="operator-error-total"></span></div>
+          <div class="error-list" id="operator-errors"></div>
+        </article>
+      </div>
+      <section class="panel table-panel">
+        <div class="table-head"><div class="table-title"><h2>Daily error log</h2><span class="panel-meta" id="operator-row-count"></span></div><label class="search-wrap"><span class="sr-only">Filter daily error log</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg><input class="search" id="operator-search" placeholder="Filter by date or error…"></label></div>
+        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Year_week</th><th>Daily audits</th><th>Error count</th><th>Error rate</th><th>Common errors identified</th></tr></thead><tbody id="operator-table"></tbody></table></div>
+      </section>
+    </section>
+
+    <section class="page" id="page-weekly" aria-labelledby="weekly-title">
+      <div class="weekly-report-grid">
+        <article class="panel weekly-issue-panel">
+          <div class="panel-heading"><div><h2>Issue Frequency (Repeated) and Cumulative % by Issue Type</h2><div class="legend"><span><i class="dot"></i> Issue frequency (repeated)</span><span><i class="dot navy"></i> Cumulative %</span></div></div></div>
+          <div id="issue-frequency-chart"></div>
+        </article>
+        <div class="weekly-controls">
+          <section class="panel weekly-filter-panel">
+            <div class="panel-heading"><h2>Date filter</h2><button class="button" type="button" id="clear-weekly-filters" aria-label="Clear date filters" title="Clear date filters">↺</button></div>
+            <div class="weekly-filter-grid">
+              <label for="weekly-start">Start date<input id="weekly-start" type="date"></label>
+              <label for="weekly-end">End date<input id="weekly-end" type="date"></label>
+            </div>
+            <label class="week-slider" for="through-week">
+              <span class="week-slider-head"><span>Through week</span><strong id="through-week-label">All weeks</strong></span>
+              <input id="through-week" type="range" min="0" max="0" value="0" aria-label="Filter through week">
+            </label>
+          </section>
+          <div class="weekly-kpis" id="weekly-kpis"></div>
+          <div class="weekly-updated" id="weekly-updated"></div>
+        </div>
+        <section class="panel weekly-operators">
+          <div class="table-head">
+            <div class="table-title"><h2>Operator performance summary</h2><span class="panel-meta" id="operator-summary-count"></span></div>
+            <label class="search-wrap"><span class="sr-only">Filter operators</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg><input class="search" id="weekly-operator-search" placeholder="Filter operators…"></label>
+          </div>
+          <div class="table-wrap"><table><thead><tr>
+            <th><button type="button" class="sortable-heading" data-sort="operator">Operators ↕</button></th>
+            <th><button type="button" class="sortable-heading" data-sort="audits">Total audits ↕</button></th>
+            <th><button type="button" class="sortable-heading" data-sort="mistakes">Total mistakes ↕</button></th>
+            <th><button type="button" class="sortable-heading" data-sort="rate">Error rate ↓</button></th>
+          </tr></thead><tbody id="operator-summary-table"></tbody></table></div>
+        </section>
+        <article class="panel weekly-trend-panel">
+          <div class="panel-heading"><div><h2>Weekly error rate trend</h2><div class="legend"><span><i class="dot"></i> Error rate (weekly)</span></div></div><span class="panel-meta" id="weekly-trend-meta"></span></div>
+          <div id="weekly-trend-chart"></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="page" id="page-import" aria-labelledby="import-title">
+      <div class="page-heading">
+        <div class="heading-left">
+          <button class="button" type="button" aria-label="Back to operator detail" data-page-link="operator">←</button>
+          <div><h1 id="import-title">Import Excel data</h1><div class="eyebrow">Upload a workbook to update your quality dashboard</div></div>
+          <span class="subtle-badge">segmentation_audit.xlsx</span>
+        </div>
+        <div class="heading-actions">
+          <button class="button" id="download-template" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v3h14v-3"/></svg>Download template</button>
+          <button class="button button-primary" id="apply-import" type="button" disabled>✓ Apply to dashboard</button>
+        </div>
+      </div>
+      <div class="import-layout">
+        <article class="panel upload-panel">
+          <div class="panel-heading"><div><h2>Upload workbook</h2><div class="section-note">Choose a workbook and check the worksheet before importing.</div></div></div>
+          <input class="sr-only" id="workbook-input" type="file" accept=".xlsx,.xls,.csv">
+          <label class="drop-zone" id="drop-zone" for="workbook-input">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 16V4m0 0L8 8m4-4 4 4M5 14v5a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5"/><path d="M5 16h3l2 2h4l2-2h3"/></svg>
+            <strong>Drop an Excel file here or click to browse</strong>
+            <span>Supports .xlsx, .xls and .csv files</span>
+          </label>
+          <div class="upload-controls">
+            <label class="control-group">Worksheet<select class="select" id="sheet-select" disabled><option>Choose a workbook first</option></select></label>
+            <label class="control-group">Header row<select class="select" id="header-row" disabled><option value="0">Row 1 (Column Names)</option></select></label>
+          </div>
+          <div class="file-status" id="file-status" role="status">Loaded the attached CSV snapshot. Upload a newer export to refresh the dashboard.</div>
+          <div class="notice">Your file is read in your browser and is not uploaded to a server. Summary workbooks need Date, Operator, Issue Type, Total Audits and Total Mistakes. Record-level exports with Date, user_email and Issue Type are also supported; each row counts as one audit. Rows marked “-” are excluded.</div>
+        </article>
+        <article class="panel mapping-panel">
+          <div class="mapping-top"><div><h2>Detected schema &amp; summary</h2><div class="section-note" id="schema-description">Loaded from Book 1 (Sheet1).csv. Each CSV row represents one audit.</div></div><span class="success-badge" id="mapping-status">CSV snapshot loaded</span></div>
+          <div class="summary-grid" id="import-summary"></div>
+          <div class="mapping-grid" id="mapping-grid"></div>
+        </article>
+      </div>
+      <section class="panel table-panel preview-panel">
+        <div class="table-head"><div class="table-title"><h2>Data preview</h2><span class="panel-meta" id="preview-count">Showing imported records</span></div><label class="search-wrap"><span class="sr-only">Search preview rows</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg><input class="search" id="preview-search" placeholder="Search rows…"></label></div>
+        <div class="table-wrap"><table><thead><tr><th>#</th><th>Date</th><th>Year_week</th><th>Operator</th><th>Issue type</th><th>Total audits</th><th>Total mistakes</th><th>Error rate</th></tr></thead><tbody id="preview-table"></tbody></table></div>
+      </section>
+    </section>
+  </main>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const snapshotRows = Array.isArray(window.auditRowsFromCsv) ? window.auditRowsFromCsv : [];
+    const storedRowsKey = "segmentation-audit-rows-v1";
+    function loadStoredRows() {
+      try {
+        const stored = localStorage.getItem(storedRowsKey);
+        if (!stored) return snapshotRows.map(row => ({ ...row }));
+        const parsed = JSON.parse(stored);
+        const valid = Array.isArray(parsed) && parsed.every(row =>
+          typeof row.date === "string" &&
+          typeof row.yearWeek === "string" &&
+          typeof row.operator === "string" &&
+          typeof row.issueType === "string" &&
+          Number.isFinite(row.totalAudits) &&
+          Number.isFinite(row.totalMistakes)
+        );
+        if (valid) return parsed.filter(row => row.issueType.trim() !== "-" && row.issueType !== "Unspecified issue");
+        console.error("Saved dashboard data is invalid; using the included CSV snapshot.");
+      } catch (error) {
+        console.error("Could not load saved dashboard data; using the included CSV snapshot.", error);
+      }
+      return snapshotRows.map(row => ({ ...row }));
+    }
+    let rows = loadStoredRows();
+    let pendingRows = null;
+    let workbook = null;
+    let toastTimer;
+    const mappingFields = [
+      ["Operator", "operator"], ["Total Audits", "totalAudits"], ["Total Mistakes", "totalMistakes"],
+      ["Issue Type", "issueType"], ["Year_Week", "yearWeek"], ["Date", "date"]
+    ];
+    const $ = id => document.getElementById(id);
+    const pct = (mistakes, audits) => audits ? `${(mistakes / audits * 100).toFixed(2)}%` : "0.00%";
+    const rateNumber = row => row.totalAudits ? row.totalMistakes / row.totalAudits * 100 : 0;
+    const shortIssue = text => text.length > 27 ? `${text.slice(0, 24)}…` : text;
+    const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+    const sortedRows = list => [...list].sort((a, b) => b.date.localeCompare(a.date) || a.operator.localeCompare(b.operator));
+    const sums = list => list.reduce((result, row) => ({ audits: result.audits + row.totalAudits, mistakes: result.mistakes + row.totalMistakes }), { audits: 0, mistakes: 0 });
+
+    function showToast(message) {
+      $("toast").textContent = message;
+      $("toast").classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => $("toast").classList.remove("show"), 2800);
+    }
+
+    function goToPage(name) {
+      document.querySelectorAll(".page").forEach(page => page.classList.toggle("active", page.id === `page-${name}`));
+      document.querySelectorAll("[data-page-link]").forEach(link => {
+        if (link.tagName === "BUTTON" && link.closest(".nav")) link.classList.toggle("active", link.dataset.pageLink === name);
+      });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      renderAll();
+    }
+
+    function rateClass(rate) { return rate >= 20 ? "rate-high" : rate >= 10 ? "rate-medium" : "rate-low"; }
+
+    function errorCounts(list) {
+      const counts = new Map();
+      list.forEach(row => counts.set(row.issueType, (counts.get(row.issueType) || 0) + row.totalMistakes));
+      return [...counts].sort((a, b) => b[1] - a[1]);
+    }
+
+    function renderErrors(list, prefix) {
+      const counts = errorCounts(list).filter(([, count]) => count > 0).slice(0, 5);
+      const total = counts.reduce((sum, item) => sum + item[1], 0);
+      $(`${prefix}-error-total`).textContent = `${total} total`;
+      $(`${prefix}-errors`).innerHTML = counts.length ? counts.map(([name, count]) => `
+        <div class="error-item">
+          <div class="error-item-top"><span class="error-name" title="${escapeHtml(name)}">${escapeHtml(shortIssue(name))}</span><span class="error-count">${count} (${total ? (count / total * 100).toFixed(1) : 0}%)</span></div>
+          <div class="progress"><span style="width:${total ? count / total * 100 : 0}%"></span></div>
+        </div>`).join("") : `<div class="empty-state">No mistakes recorded in this period.</div>`;
+    }
+
+    function renderMetrics(target, list, options = {}) {
+      const { audits, mistakes } = sums(list);
+      const operatorCount = new Set(list.map(row => row.operator)).size;
+      const weeks = new Set(list.map(row => row.yearWeek)).size;
+      const common = errorCounts(list).find(([, count]) => count > 0);
+      const items = options.weekly ? [
+        ["Total audits", audits.toLocaleString(), `${operatorCount} operators`],
+        ["Total mistakes", mistakes.toLocaleString(), `${weeks} weeks covered`],
+        ["Overall error rate", pct(mistakes, audits), "Mistakes ÷ total audits"],
+        ["Top issue", common ? shortIssue(common[0]) : "No issues", common ? `${common[1]} occurrences` : "No mistakes recorded"]
+      ] : [
+        ["Total audits", audits.toLocaleString(), `<strong>${operatorCount}</strong> operators in this view`],
+        ["Total mistakes", mistakes.toLocaleString(), `${weeks} weeks covered`],
+        ["Overall error rate", pct(mistakes, audits), "Mistakes ÷ total audits"],
+        ["Top common error", common ? shortIssue(common[0]) : "No issues", common ? `${common[1]} occurrences` : "No mistakes recorded"]
+      ];
+      $(target).innerHTML = items.map((item, index) => `<article class="metric ${index === 3 ? "compact" : ""}"><div class="metric-label">${item[0]}</div><div class="metric-value" title="${index === 3 ? escapeHtml(item[1]) : ""}">${item[1]}</div><div class="metric-note">${item[2]}</div></article>`).join("");
+    }
+
+    function drawComboChart(containerId, data) {
+      const width = 720, height = 265, left = 42, right = 42, top = 18, bottom = 35;
+      const plotWidth = width - left - right, plotHeight = height - top - bottom;
+      const max = Math.max(4, ...data.map(item => item.mistakes));
+      const group = plotWidth / Math.max(data.length, 1);
+      const barWidth = Math.min(42, group * .52);
+      const points = data.map((item, index) => ({
+        ...item,
+        x: left + group * index + group / 2,
+        y: top + plotHeight - Math.min(item.rate, 100) / 100 * plotHeight,
+        barY: top + plotHeight - item.mistakes / max * plotHeight
+      }));
+      const grid = [0, .5, 1].map(fraction => {
+        const y = top + plotHeight * fraction;
+        const label = Math.round(max * (1 - fraction));
+        return `<line class="grid-line" x1="${left}" y1="${y}" x2="${width - right}" y2="${y}"/><text x="${left - 10}" y="${y + 3}" text-anchor="end">${label}</text><text x="${width - right + 8}" y="${y + 3}">${Math.round((1 - fraction) * 100)}%</text>`;
+      }).join("");
+      const bars = points.map(item => `<rect class="bar" x="${item.x - barWidth / 2}" y="${item.barY}" width="${barWidth}" height="${top + plotHeight - item.barY}" rx="2"><title>${escapeHtml(item.label)}: ${item.mistakes} mistakes, ${item.rate.toFixed(1)}% error rate</title></rect>${item.mistakes ? `<text class="bar-label" x="${item.x}" y="${item.barY - 5}" text-anchor="middle">${item.mistakes}</text>` : ""}<text x="${item.x}" y="${height - 12}" text-anchor="middle">${escapeHtml(item.label)}</text>`).join("");
+      const line = points.map(item => `${item.x},${item.y}`).join(" ");
+      const dots = points.map(item => `<circle class="point" cx="${item.x}" cy="${item.y}" r="3.5"><title>${escapeHtml(item.label)}: ${item.rate.toFixed(1)}% error rate</title></circle>`).join("");
+      $(containerId).innerHTML = data.length ? `<svg class="chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Bar chart showing mistakes and line chart showing error rate">${grid}<line class="axis-line" x1="${left}" y1="${top + plotHeight}" x2="${width - right}" y2="${top + plotHeight}"/>${bars}<polyline class="line" points="${line}"/>${dots}</svg>` : `<div class="empty-state">No records match the selected filters.</div>`;
+    }
+
+    function renderDashboard() {
+      const selected = $("dashboard-operator").value;
+      const list = rows.filter(row => !selected || row.operator === selected);
+      renderMetrics("dashboard-metrics", list);
+      const days = new Map();
+      list.forEach(row => {
+        const day = days.get(row.date) || { audits: 0, mistakes: 0 };
+        day.audits += row.totalAudits; day.mistakes += row.totalMistakes; days.set(row.date, day);
+      });
+      const series = [...days].sort(([a], [b]) => a.localeCompare(b)).slice(-10).map(([date, value]) => ({ label: date.slice(5), mistakes: value.mistakes, rate: value.audits ? value.mistakes / value.audits * 100 : 0 }));
+      drawComboChart("dashboard-chart", series);
+      $("dashboard-days").textContent = `${series.length} active days`;
+      renderErrors(list, "dashboard");
+      $("dashboard-period").textContent = `${new Set(list.map(row => row.yearWeek)).size} weeks · ${list.length} records`;
+    }
+
+    function renderOperator() {
+      const selected = $("operator-select").value;
+      const start = $("operator-start").value, end = $("operator-end").value;
+      const list = rows.filter(row => (!selected || row.operator === selected) && (!start || row.date >= start) && (!end || row.date <= end));
+      const { audits, mistakes } = sums(list);
+      const common = errorCounts(list).find(([, count]) => count > 0);
+      const operatorMetrics = [
+        ["Total audits", audits.toLocaleString(), ""],
+        ["Total mistakes", mistakes.toLocaleString(), ""],
+        ["Error rate", pct(mistakes, audits), ""],
+        ["Top common error", common ? shortIssue(common[0]) : "No issues", common ? `${common[1]} occurrences (${mistakes ? (common[1] / mistakes * 100).toFixed(1) : 0}%)` : "No mistakes recorded"]
+      ];
+      $("operator-metrics").innerHTML = operatorMetrics.map((item, index) => `<article class="metric ${index === 3 ? "compact" : ""}"><div class="metric-label">${item[0]}</div><div class="metric-value" title="${index === 3 ? escapeHtml(item[1]) : ""}">${item[1]}</div>${item[2] ? `<div class="metric-note">${item[2]}</div>` : ""}</article>`).join("");
+      const rate = audits ? mistakes / audits * 100 : 0;
+      $("operator-risk").textContent = rate >= 20 ? `High risk (${rate.toFixed(1)}%)` : rate >= 10 ? `Watch closely (${rate.toFixed(1)}%)` : `On track (${rate.toFixed(1)}%)`;
+      $("operator-risk").style.background = rate >= 20 ? "#fff0e8" : rate >= 10 ? "#fff7e6" : "#eaf7ef";
+      $("operator-risk").style.color = rate >= 20 ? "#b94d25" : rate >= 10 ? "#946515" : "#237b4d";
+      const days = new Map();
+      list.forEach(row => {
+        const day = days.get(row.date) || { audits: 0, mistakes: 0 };
+        day.audits += row.totalAudits; day.mistakes += row.totalMistakes; days.set(row.date, day);
+      });
+      const series = [...days].sort(([a], [b]) => a.localeCompare(b)).map(([date, value]) => ({ label: date.slice(5), mistakes: value.mistakes, rate: value.audits ? value.mistakes / value.audits * 100 : 0 }));
+      drawComboChart("operator-chart", series);
+      $("operator-days").textContent = `${series.length} active days`;
+      renderErrors(list, "operator");
+      const query = $("operator-search").value.toLowerCase();
+      const daily = new Map();
+      list.forEach(row => {
+        const day = daily.get(row.date) || { yearWeek: row.yearWeek, audits: 0, mistakes: 0, issues: new Map() };
+        day.audits += row.totalAudits;
+        day.mistakes += row.totalMistakes;
+        if (row.totalMistakes) day.issues.set(row.issueType, (day.issues.get(row.issueType) || 0) + row.totalMistakes);
+        daily.set(row.date, day);
+      });
+      const filtered = [...daily].sort(([a], [b]) => b.localeCompare(a)).filter(([date, day]) => {
+        const issueText = [...day.issues.keys()].join(" ");
+        return `${date} ${day.yearWeek} ${issueText}`.toLowerCase().includes(query);
+      });
+      $("operator-table").innerHTML = filtered.map(([date, day]) => {
+        const tags = [...day.issues].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([issue]) => `<span class="tag" title="${escapeHtml(issue)}">${escapeHtml(shortIssue(issue))}</span>`).join("") || `<span class="panel-meta">No errors recorded</span>`;
+        return `<tr><td>${escapeHtml(date)}</td><td>${escapeHtml(day.yearWeek)}</td><td>${day.audits}</td><td>${day.mistakes}</td><td class="rate-cell ${rateClass(day.audits ? day.mistakes / day.audits * 100 : 0)}">${pct(day.mistakes, day.audits)}</td><td>${tags}</td></tr>`;
+      }).join("") || `<tr><td colspan="6" class="empty-state">No audit records match your filters.</td></tr>`;
+      $("operator-row-count").textContent = `${filtered.length} days`;
+    }
+
+    let operatorSort = { key: "rate", direction: "desc" };
+
+    function filteredByWeeklyDate() {
+      const start = $("weekly-start").value;
+      const end = $("weekly-end").value;
+      return rows.filter(row => (!start || row.date >= start) && (!end || row.date <= end));
+    }
+
+    function weeksInRange(list) {
+      return [...new Set(list.map(row => row.yearWeek))].sort((a, b) => a.localeCompare(b));
+    }
+
+    function getThroughWeek(weeks) {
+      const slider = $("through-week");
+      if (!weeks.length) {
+        slider.min = "0";
+        slider.max = "0";
+        slider.value = "0";
+        slider.disabled = true;
+        $("through-week-label").textContent = "No weeks";
+        return "";
+      }
+      slider.disabled = false;
+      slider.min = "0";
+      slider.max = String(weeks.length - 1);
+      const index = Math.min(Number(slider.value) || 0, weeks.length - 1);
+      slider.value = String(index);
+      const week = weeks[index];
+      $("through-week-label").textContent = week;
+      return week;
+    }
+
+    function aggregateWeeks(list) {
+      const groups = new Map();
+      list.forEach(row => {
+        const group = groups.get(row.yearWeek) || { audits: 0, mistakes: 0 };
+        group.audits += row.totalAudits;
+        group.mistakes += row.totalMistakes;
+        groups.set(row.yearWeek, group);
+      });
+      return [...groups].sort(([a], [b]) => a.localeCompare(b))
+        .map(([week, value]) => ({ week, ...value, rate: value.audits ? value.mistakes / value.audits * 100 : 0 }));
+    }
+
+    function aggregateOperators(list) {
+      const groups = new Map();
+      list.forEach(row => {
+        const group = groups.get(row.operator) || { operator: row.operator, audits: 0, mistakes: 0 };
+        group.audits += row.totalAudits;
+        group.mistakes += row.totalMistakes;
+        groups.set(row.operator, group);
+      });
+      return [...groups.values()].map(item => ({ ...item, rate: item.audits ? item.mistakes / item.audits * 100 : 0 }));
+    }
+
+    function drawIssueFrequencyChart(list) {
+      const counts = new Map();
+      list.filter(row => row.totalMistakes > 0 && row.issueType.toLowerCase() !== "ok" && row.issueType !== "-")
+        .forEach(row => counts.set(row.issueType, (counts.get(row.issueType) || 0) + row.totalMistakes));
+      const data = [...counts].sort((a, b) => b[1] - a[1]);
+      if (!data.length) {
+        $("issue-frequency-chart").innerHTML = `<div class="empty-state">No repeated issue types in this date range.</div>`;
+        return;
+      }
+      const width = 620, height = 265, left = 44, right = 42, top = 18, bottom = 82;
+      const plotWidth = width - left - right, plotHeight = height - top - bottom;
+      const max = Math.max(1, ...data.map(([, count]) => count));
+      const total = data.reduce((sum, [, count]) => sum + count, 0);
+      const group = plotWidth / data.length, barWidth = Math.min(42, group * .62);
+      let cumulative = 0;
+      const points = data.map(([issue, count], index) => {
+        cumulative += count;
+        const x = left + group * index + group / 2;
+        return { issue, count, x, barY: top + plotHeight - count / max * plotHeight, rate: cumulative / total * 100, lineY: top + plotHeight - cumulative / total * plotHeight };
+      });
+      const grid = [0, .5, 1].map(fraction => {
+        const y = top + plotHeight * fraction;
+        return `<line class="grid-line" x1="${left}" y1="${y}" x2="${width - right}" y2="${y}"/><text x="${left - 8}" y="${y + 3}" text-anchor="end">${Math.round(max * (1 - fraction))}</text><text x="${width - right + 8}" y="${y + 3}">${Math.round((1 - fraction) * 100)}%</text>`;
+      }).join("");
+      const bars = points.map(item => `<rect class="bar" x="${item.x - barWidth / 2}" y="${item.barY}" width="${barWidth}" height="${top + plotHeight - item.barY}" rx="2"><title>${escapeHtml(item.issue)}: ${item.count} repeated issues</title></rect><text class="chart-label" x="${item.x - 3}" y="${height - bottom + 12}" transform="rotate(-38 ${item.x - 3} ${height - bottom + 12})" text-anchor="end"><title>${escapeHtml(item.issue)}: ${item.count}</title>${escapeHtml(shortIssue(item.issue))}</text>`).join("");
+      const line = points.map(item => `${item.x},${item.lineY}`).join(" ");
+      const dots = points.map(item => `<circle class="point" cx="${item.x}" cy="${item.lineY}" r="3"><title>${escapeHtml(item.issue)}: ${item.rate.toFixed(1)}% cumulative</title></circle>`).join("");
+      $("issue-frequency-chart").innerHTML = `<svg class="chart frequency-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Issue frequency bars and cumulative percentage line">${grid}${bars}<polyline class="line" points="${line}"/>${dots}</svg>`;
+    }
+
+    function drawWeeklyTrendChart(data, selectedWeek) {
+      if (!data.length) {
+        $("weekly-trend-chart").innerHTML = `<div class="empty-state">No weekly data in the selected date range.</div>`;
+        return;
+      }
+      const width = 900, height = 265, left = 48, right = 20, top = 24, bottom = 66;
+      const plotWidth = width - left - right, plotHeight = height - top - bottom;
+      const maxRate = Math.max(10, Math.ceil(Math.max(...data.map(item => item.rate)) / 10) * 10);
+      const points = data.map((item, index) => ({
+        ...item,
+        x: data.length === 1 ? left + plotWidth / 2 : left + index / (data.length - 1) * plotWidth,
+        y: top + plotHeight - item.rate / maxRate * plotHeight
+      }));
+      const grid = [0, .33, .66, 1].map(fraction => {
+        const value = maxRate * (1 - fraction), y = top + plotHeight * fraction;
+        return `<line class="grid-line" x1="${left}" y1="${y}" x2="${width - right}" y2="${y}"/><text x="${left - 8}" y="${y + 3}" text-anchor="end">${value.toFixed(0)}%</text>`;
+      }).join("");
+      const line = points.map(item => `${item.x},${item.y}`).join(" ");
+      const marks = points.map((item, index) => {
+        const active = item.week === selectedWeek;
+        const labelY = item.y < top + 18 ? item.y + 16 : item.y - 8;
+        return `<g class="week-point" data-week-index="${index}" role="button" tabindex="0" aria-label="Select through ${escapeHtml(item.week)}"><circle class="point" cx="${item.x}" cy="${item.y}" r="${active ? 5 : 3.5}" style="${active ? "fill:#1687f8" : ""}"><title>${escapeHtml(item.week)}: ${item.rate.toFixed(2)}%</title></circle><text x="${item.x}" y="${labelY}" text-anchor="middle" style="font-size:9px">${item.rate.toFixed(2)}%</text><text class="chart-label" x="${item.x}" y="${height - 13}" transform="rotate(-90 ${item.x} ${height - 13})" text-anchor="end"><title>Click to filter through ${escapeHtml(item.week)}</title>${escapeHtml(item.week)}</text></g>`;
+      }).join("");
+      $("weekly-trend-chart").innerHTML = `<svg class="chart weekly-trend-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Weekly error rate trend. Select a week to filter through that week.">${grid}<polyline class="line" points="${line}"/>${marks}</svg>`;
+      $("weekly-trend-chart").querySelectorAll(".week-point").forEach(point => {
+        const selectWeek = () => {
+          $("through-week").value = point.dataset.weekIndex;
+          renderWeekly();
+        };
+        point.addEventListener("click", selectWeek);
+        point.addEventListener("keydown", event => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            selectWeek();
+          }
+        });
+      });
+    }
+
+    function renderOperatorSummary(list) {
+      const query = $("weekly-operator-search").value.trim().toLowerCase();
+      const operators = aggregateOperators(list).filter(item => item.operator.toLowerCase().includes(query));
+      const { key, direction } = operatorSort;
+      operators.sort((a, b) => {
+        const first = a[key], second = b[key];
+        const comparison = typeof first === "string" ? first.localeCompare(second) : first - second;
+        return comparison * (direction === "asc" ? 1 : -1);
+      });
+      $("operator-summary-count").textContent = `${new Set(list.map(row => row.operator)).size} operators`;
+      $("operator-summary-table").innerHTML = operators.map(item => `<tr><td title="${escapeHtml(item.operator)}">${escapeHtml(item.operator)}</td><td>${item.audits.toLocaleString()}</td><td>${item.mistakes.toLocaleString()}</td><td class="rate-cell ${rateClass(item.rate)}">${item.rate.toFixed(2)}%</td></tr>`).join("") || `<tr><td colspan="4" class="empty-state">No operators match your search.</td></tr>`;
+      document.querySelectorAll(".sortable-heading").forEach(button => {
+        const active = button.dataset.sort === key;
+        button.textContent = `${button.dataset.sort === "operator" ? "Operators" : button.dataset.sort === "audits" ? "Total audits" : button.dataset.sort === "mistakes" ? "Total mistakes" : "Error rate"} ${active ? direction === "asc" ? "↑" : "↓" : "↕"}`;
+      });
+    }
+
+    function renderWeekly() {
+      const dateRows = filteredByWeeklyDate();
+      const trend = aggregateWeeks(dateRows);
+      const throughWeek = getThroughWeek(weeksInRange(dateRows));
+      const list = throughWeek ? dateRows.filter(row => row.yearWeek <= throughWeek) : [];
+      const { audits, mistakes } = sums(list);
+      const issueTotal = list.filter(row => row.totalMistakes > 0 && row.issueType.toLowerCase() !== "ok" && row.issueType !== "-").reduce((sum, row) => sum + row.totalMistakes, 0);
+      $("weekly-kpis").innerHTML = [
+        ["Total audits", audits.toLocaleString()],
+        ["Total mistakes", mistakes.toLocaleString()],
+        ["Error rate", pct(mistakes, audits)]
+      ].map(([label, value]) => `<article class="weekly-kpi"><span>${label}</span><strong>${value}</strong></article>`).join("");
+      const latestDate = dateRows.reduce((latest, row) => row.date > latest ? row.date : latest, "");
+      $("weekly-updated").textContent = latestDate ? `Showing ${new Set(list.map(row => row.yearWeek)).size} of ${trend.length} weeks · ${issueTotal} classified issue occurrences` : "No data for this date range.";
+      drawIssueFrequencyChart(list);
+      renderOperatorSummary(list);
+      drawWeeklyTrendChart(trend, throughWeek);
+      $("weekly-trend-meta").textContent = `${trend.length} ${trend.length === 1 ? "week" : "weeks"} · Click a week to filter`;
+    }
+
+    function updateOperatorOptions() {
+      const operators = [...new Set(rows.map(row => row.operator))].sort((a, b) => a.localeCompare(b));
+      const options = operators.map(operator => `<option value="${escapeHtml(operator)}">${escapeHtml(operator)}</option>`).join("");
+      const currentOperator = $("operator-select").value;
+      const currentDashboard = $("dashboard-operator").value;
+      $("operator-select").innerHTML = `<option value="">All operators</option>${options}`;
+      $("dashboard-operator").innerHTML = `<option value="">All operators</option>${options}`;
+      if (operators.includes(currentOperator)) $("operator-select").value = currentOperator;
+      else if (operators.includes("gimhana.randika")) $("operator-select").value = "gimhana.randika";
+      if (operators.includes(currentDashboard)) $("dashboard-operator").value = currentDashboard;
+    }
+
+    function renderImportPreview() {
+      const list = pendingRows || rows;
+      const { audits, mistakes } = sums(list);
+      const operators = new Set(list.map(row => row.operator)).size;
+      const weeks = new Set(list.map(row => row.yearWeek)).size;
+      $("import-summary").innerHTML = [
+        ["Total audits", audits.toLocaleString()], ["Total mistakes", mistakes.toLocaleString()],
+        ["Operators", operators], ["Weeks covered", weeks]
+      ].map(([label, value]) => `<div class="summary-chip"><span>${label}</span><strong>${value}</strong></div>`).join("");
+      $("preview-count").textContent = `Showing ${Math.min(list.length, 12)} of ${list.length} records`;
+      $("preview-table").innerHTML = sortedRows(list).filter(row => `${row.date} ${row.operator} ${row.issueType}`.toLowerCase().includes($("preview-search").value.toLowerCase())).slice(0, 12).map((row, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(row.date)}</td><td>${escapeHtml(row.yearWeek)}</td><td>${escapeHtml(row.operator)}</td><td title="${escapeHtml(row.issueType)}">${escapeHtml(shortIssue(row.issueType))}</td><td>${row.totalAudits}</td><td>${row.totalMistakes}</td><td class="rate-cell ${rateClass(rateNumber(row))}">${pct(row.totalMistakes, row.totalAudits)}</td></tr>`).join("") || `<tr><td colspan="8" class="empty-state">No preview records match your search.</td></tr>`;
+    }
+
+    function renderAll() {
+      updateOperatorOptions();
+      renderDashboard();
+      renderOperator();
+      renderWeekly();
+      renderImportPreview();
+    }
+
+    function normalizeHeader(value) {
+      return String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    }
+    function findColumn(headers, candidates) {
+      const normalized = headers.map(normalizeHeader);
+      return normalized.findIndex(header => candidates.includes(header));
+    }
+    function isoDate(value) {
+      if (value instanceof Date && !Number.isNaN(value.valueOf())) return value.toISOString().slice(0, 10);
+      if (typeof value === "number" && window.XLSX?.SSF) {
+        const date = XLSX.SSF.parse_date_code(value);
+        if (date) return `${date.y}-${String(date.m).padStart(2, "0")}-${String(date.d).padStart(2, "0")}`;
+      }
+      const text = String(value ?? "").trim();
+      if (!text) return "";
+      const dottedDate = text.match(/^(\d{4})\.(\d{1,2})\.(\d{1,2})/);
+      if (dottedDate) return `${dottedDate[1]}-${dottedDate[2].padStart(2, "0")}-${dottedDate[3].padStart(2, "0")}`;
+      const parsed = new Date(text);
+      if (!Number.isNaN(parsed.valueOf())) return parsed.toISOString().slice(0, 10);
+      const match = text.match(/^(\d{1,2})[/. -](\d{1,2})[/. -](\d{4})$/);
+      if (match) return `${match[3]}-${match[1].padStart(2, "0")}-${match[2].padStart(2, "0")}`;
+      return text;
+    }
+    function weekForDate(dateText) {
+      const date = new Date(`${dateText}T00:00:00Z`);
+      if (Number.isNaN(date.valueOf())) return "";
+      const day = date.getUTCDay() || 7;
+      date.setUTCDate(date.getUTCDate() + 4 - day);
+      const year = date.getUTCFullYear();
+      const yearStart = new Date(Date.UTC(year, 0, 1));
+      return `${year}-W${String(Math.ceil((((date - yearStart) / 86400000) + 1) / 7)).padStart(2, "0")}`;
+    }
+
+    function parseSheet() {
+      if (!workbook) return;
+      const sheetName = $("sheet-select").value;
+      const sheet = workbook.Sheets[sheetName];
+      const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: "" });
+      const headerIndex = Number($("header-row").value);
+      const headers = (matrix[headerIndex] || []).map(value => String(value).trim());
+      const indexes = {
+        date: findColumn(headers, ["date", "auditdate", "day"]),
+        operator: findColumn(headers, ["operator", "username", "agent", "auditor", "useremail", "email"]),
+        issueType: findColumn(headers, ["issuetype", "issue", "error", "errortype", "commonerrorsidentified"]),
+        totalAudits: findColumn(headers, ["totalaudits", "dailyaudits", "audits", "auditcount"]),
+        totalMistakes: findColumn(headers, ["totalmistakes", "mistakes", "errorcount", "errors", "mistakecount"]),
+        yearWeek: findColumn(headers, ["yearweek", "week", "year_week"])
+      };
+      const hasSummaryCounts = indexes.totalAudits >= 0 && indexes.totalMistakes >= 0;
+      const recordLevel = indexes.totalAudits < 0 && indexes.totalMistakes < 0;
+      const requiredMapped = ["date", "operator", "issueType"].every(key => indexes[key] >= 0) && (hasSummaryCounts || recordLevel);
+      const imported = matrix.slice(headerIndex + 1).filter(line =>
+        line.some(value => String(value).trim() !== "") &&
+        String(line[indexes.issueType] ?? "").trim() !== "-"
+      ).map(line => {
+        const date = isoDate(line[indexes.date]);
+        const rawIssue = String(line[indexes.issueType] ?? "").trim();
+        const issueType = rawIssue || "Unspecified issue";
+        const operatorValue = String(line[indexes.operator] ?? "").trim();
+        const totalAudits = recordLevel ? 1 : Number(String(line[indexes.totalAudits]).replace(/,/g, ""));
+        const totalMistakes = recordLevel ? (rawIssue && rawIssue.toUpperCase() !== "OK" ? 1 : 0) : Number(String(line[indexes.totalMistakes]).replace(/,/g, ""));
+        return {
+          date,
+          yearWeek: indexes.yearWeek >= 0 && line[indexes.yearWeek] ? String(line[indexes.yearWeek]).trim() : weekForDate(date),
+          operator: operatorValue.includes("@") ? operatorValue.split("@")[0].toLowerCase() : operatorValue,
+          issueType,
+          totalAudits,
+          totalMistakes
+        };
+      }).filter(row => row.date && row.operator && Number.isFinite(row.totalAudits) && row.totalAudits >= 0 && Number.isFinite(row.totalMistakes) && row.totalMistakes >= 0);
+      pendingRows = requiredMapped && imported.length ? imported : null;
+      const mappedCount = Object.values(indexes).filter(index => index >= 0).length;
+      $("mapping-status").textContent = recordLevel ? `${mappedCount} fields · record-level data` : `${mappedCount} of 6 fields mapped`;
+      $("mapping-status").className = requiredMapped && imported.length ? "success-badge" : "risk-badge";
+      $("schema-description").textContent = requiredMapped ? `${imported.length} valid records found in "${sheetName}".${recordLevel ? " Each row counts as one audit; non-OK issue types count as mistakes. Rows marked “-” are excluded." : ""}` : "Required columns were not found. Use the template or adjust the header row.";
+      $("file-status").textContent = requiredMapped ? `${imported.length} valid rows ready to preview. Dash-marked rows were excluded.` : "Required columns are missing, or provide both Total Audits and Total Mistakes for summary data.";
+      $("apply-import").disabled = !requiredMapped || imported.length === 0;
+      $("mapping-grid").innerHTML = mappingFields.map(([label, key]) => {
+        const index = indexes[key];
+        const derived = recordLevel && (key === "totalAudits" || key === "totalMistakes");
+        const labelValue = derived ? (key === "totalAudits" ? "1 per record" : "Issue type ≠ OK") : index >= 0 ? (headers[index] || `Column ${index + 1}`) : "Not found";
+        return `<div class="mapping-item"><span><small>${label}</small><br>${escapeHtml(labelValue)}</span>${index >= 0 || derived ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m5 12 4 4L19 6"/></svg>` : `<span class="risk-badge">!</span>`}</div>`;
+      }).join("");
+      renderImportPreview();
+    }
+
+    function loadWorkbook(file) {
+      if (!file) return;
+      const isCsv = /\.csv$/i.test(file.name);
+      if (!isCsv && !window.XLSX) {
+        $("file-status").textContent = "Excel support could not load. Check your internet connection, then try again.";
+        showToast("Excel reader did not load. CSV files can still be imported.");
+        return;
+      }
+      $("file-status").textContent = `Reading ${file.name}…`;
+      const reader = new FileReader();
+      reader.onload = event => {
+        try {
+          if (isCsv) {
+            workbook = XLSX.read(event.target.result, { type: "string" });
+          } else {
+            workbook = XLSX.read(event.target.result, { type: "array", cellDates: true });
+          }
+          $("sheet-select").disabled = false;
+          $("sheet-select").innerHTML = workbook.SheetNames.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("");
+          $("header-row").disabled = false;
+          const sheet = workbook.Sheets[workbook.SheetNames[0]];
+          const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+          $("header-row").innerHTML = matrix.slice(0, 10).map((line, index) => `<option value="${index}">Row ${index + 1}${index === 0 ? " (Column Names)" : ` (${line.filter(Boolean).length} columns)`}</option>`).join("");
+          parseSheet();
+        } catch (error) {
+          pendingRows = null;
+          $("apply-import").disabled = true;
+          $("file-status").textContent = "This file could not be read. Please check that it is a valid Excel or CSV workbook.";
+          showToast("Unable to read this workbook. Please check the file and try again.");
+          console.error(error);
+        }
+      };
+      reader.onerror = () => {
+        $("file-status").textContent = "The file could not be read. Please try selecting it again.";
+        showToast("Unable to read the selected file.");
+      };
+      isCsv ? reader.readAsText(file) : reader.readAsArrayBuffer(file);
+    }
+
+    function downloadTemplate() {
+      const headers = ["Date", "Year_Week", "Operator", "Issue Type", "Total Audits", "Total Mistakes"];
+      const example = ["2026-09-07", "2026-W37", "operator.name", "5.1 Major issue - Incorrect segmentation", 25, 3];
+      if (window.XLSX) {
+        const sheet = XLSX.utils.aoa_to_sheet([headers, example]);
+        const book = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(book, sheet, "Segmentation");
+        XLSX.writeFile(book, "segmentation_audit_template.xlsx");
+      } else {
+        const csv = [headers, example].map(line => line.map(value => `"${String(value).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+        link.download = "segmentation_audit_template.csv";
+        link.click();
+        URL.revokeObjectURL(link.href);
+      }
+      showToast("Template downloaded.");
+    }
+
+    document.querySelectorAll("[data-page-link]").forEach(link => link.addEventListener("click", event => {
+      event.preventDefault();
+      goToPage(link.dataset.pageLink);
+    }));
+    ["dashboard-operator", "operator-select", "operator-start", "operator-end"].forEach(id => $(id).addEventListener("change", renderAll));
+    ["operator-search", "preview-search"].forEach(id => $(id).addEventListener("input", renderAll));
+    ["weekly-start", "weekly-end"].forEach(id => $(id).addEventListener("change", renderWeekly));
+    $("through-week").addEventListener("input", renderWeekly);
+    $("weekly-operator-search").addEventListener("input", renderWeekly);
+    document.querySelectorAll(".sortable-heading").forEach(button => button.addEventListener("click", () => {
+      const key = button.dataset.sort;
+      operatorSort = { key, direction: operatorSort.key === key && operatorSort.direction === "desc" ? "asc" : "desc" };
+      renderWeekly();
+    }));
+    $("clear-weekly-filters").addEventListener("click", () => {
+      setWeeklyDateDefaults();
+      renderWeekly();
+    });
+    $("workbook-input").addEventListener("change", event => loadWorkbook(event.target.files[0]));
+    $("sheet-select").addEventListener("change", parseSheet);
+    $("header-row").addEventListener("change", parseSheet);
+    $("download-template").addEventListener("click", downloadTemplate);
+    $("apply-import").addEventListener("click", () => {
+      if (!pendingRows?.length) return;
+      rows = pendingRows;
+      pendingRows = null;
+      let saved = true;
+      try {
+        localStorage.setItem(storedRowsKey, JSON.stringify(rows));
+      } catch (error) {
+        saved = false;
+        console.error("Dashboard data was updated for this session but could not be saved.", error);
+      }
+      $("operator-search").value = "";
+      $("operator-start").value = "";
+      $("operator-end").value = "";
+      $("weekly-operator-search").value = "";
+      setWeeklyDateDefaults();
+      $("file-status").textContent = saved ? `Dashboard updated and saved with ${rows.length} records.` : `Dashboard updated for this session with ${rows.length} records; it could not be saved for reload.`;
+      showToast(saved ? `Dashboard updated and saved with ${rows.length} records.` : "Dashboard updated for this session but could not be saved for reload.");
+      goToPage("dashboard");
+    });
+    const dropZone = $("drop-zone");
+    ["dragenter", "dragover"].forEach(name => dropZone.addEventListener(name, event => { event.preventDefault(); dropZone.classList.add("dragging"); }));
+    ["dragleave", "drop"].forEach(name => dropZone.addEventListener(name, event => { event.preventDefault(); dropZone.classList.remove("dragging"); }));
+    dropZone.addEventListener("drop", event => loadWorkbook(event.dataTransfer.files[0]));
+
+    const snapshotSchema = {
+      operator: "user_email",
+      totalAudits: "1 per record",
+      totalMistakes: "Issue Type ≠ OK",
+      issueType: "Issue Type",
+      yearWeek: "Derived from Date",
+      date: "Date"
+    };
+    function setWeeklyDateDefaults() {
+      const dates = rows.map(row => row.date).sort();
+      const weeks = weeksInRange(rows);
+      $("weekly-start").value = dates[0] || "";
+      $("weekly-end").value = dates[dates.length - 1] || "";
+      $("through-week").max = String(Math.max(0, weeks.length - 1));
+      $("through-week").value = String(Math.max(0, weeks.length - 1));
+    }
+    $("mapping-grid").innerHTML = mappingFields.map(([label, key]) => `<div class="mapping-item"><span><small>${label}</small><br>${escapeHtml(snapshotSchema[key])}</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m5 12 4 4L19 6"/></svg></div>`).join("");
+    setWeeklyDateDefaults();
+    renderAll();
+  </script>
+</body>
+</html>
