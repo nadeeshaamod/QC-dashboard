@@ -317,6 +317,11 @@
     .control-group { display: grid; gap: 5px; color: #59667c; font-size: 10px; font-weight: 650; }
     .control-group .select { width: 100%; min-width: 0; min-height: 34px; font-size: 11px; }
     .file-status { min-height: 17px; margin-top: 10px; color: var(--muted); font-size: 11px; }
+    .online-source { display: grid; gap: 8px; margin-top: 13px; padding: 11px; border: 1px solid var(--line); border-radius: 6px; background: #fbfcfe; }
+    .online-source-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+    .online-source-options { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--muted); font-size: 10px; }
+    .online-source-options .select { min-height: 30px; padding: 0 7px; font-size: 10px; }
+    .online-source-status { min-height: 14px; color: var(--muted); font-size: 10px; }
     .mapping-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 13px 0; }
     .summary-chip { min-width: 0; padding: 9px; border: 1px solid var(--line); border-radius: 6px; background: #f8f9fc; }
@@ -521,6 +526,25 @@
       <div class="import-layout">
         <article class="panel upload-panel">
           <div class="panel-heading"><div><h2>Upload workbook</h2><div class="section-note">Choose a workbook and check the worksheet before importing.</div></div></div>
+          <div class="online-source">
+            <label class="control-group" for="online-source-url">Online Excel or CSV URL</label>
+            <div class="online-source-controls">
+              <input class="field" id="online-source-url" type="url" placeholder="https://…/report.xlsx" autocomplete="url">
+              <button class="button button-primary" id="connect-online-source" type="button">Save &amp; connect</button>
+            </div>
+            <div class="online-source-options">
+              <label for="online-refresh-interval">Auto-refresh</label>
+              <select class="select" id="online-refresh-interval">
+                <option value="1" selected>Every minute</option>
+                <option value="5">Every 5 minutes</option>
+                <option value="15">Every 15 minutes</option>
+                <option value="30">Every 30 minutes</option>
+                <option value="1440">Every 24 hours</option>
+              </select>
+              <button class="button" id="refresh-online-source" type="button">Refresh now</button>
+            </div>
+            <div class="online-source-status" id="online-source-status" role="status">Use a public direct-download link that allows browser access. Your URL stays in this browser.</div>
+          </div>
           <input class="sr-only" id="workbook-input" type="file" accept=".xlsx,.xls,.csv">
           <label class="drop-zone" id="drop-zone" for="workbook-input">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 16V4m0 0L8 8m4-4 4 4M5 14v5a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5"/><path d="M5 16h3l2 2h4l2-2h3"/></svg>
@@ -551,6 +575,8 @@
   <script>
     const snapshotRows = Array.isArray(window.auditRowsFromCsv) ? window.auditRowsFromCsv : [];
     const storedRowsKey = "segmentation-audit-rows-v1";
+    const onlineSourceUrlKey = "segmentation-audit-online-url-v1";
+    const onlineRefreshIntervalKey = "segmentation-audit-online-interval-v1";
     function loadStoredRows() {
       try {
         const stored = localStorage.getItem(storedRowsKey);
@@ -575,6 +601,9 @@
     let pendingRows = null;
     let workbook = null;
     let toastTimer;
+    let onlineRefreshTimer;
+    let onlineRefreshInProgress = false;
+    let onlineSourceUrl = "";
     const mappingFields = [
       ["Operator", "operator"], ["Total Audits", "totalAudits"], ["Total Mistakes", "totalMistakes"],
       ["Issue Type", "issueType"], ["Year_Week", "yearWeek"], ["Date", "date"]
@@ -1006,6 +1035,17 @@
       renderImportPreview();
     }
 
+    function populateWorkbookControls(book, preserveSelection = false) {
+      const currentSheet = $("sheet-select").value;
+      $("sheet-select").disabled = false;
+      $("sheet-select").innerHTML = book.SheetNames.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("");
+      if (preserveSelection && book.SheetNames.includes(currentSheet)) $("sheet-select").value = currentSheet;
+      $("header-row").disabled = false;
+      const sheet = book.Sheets[$("sheet-select").value];
+      const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+      $("header-row").innerHTML = matrix.slice(0, 10).map((line, index) => `<option value="${index}">Row ${index + 1}${index === 0 ? " (Column Names)" : ` (${line.filter(Boolean).length} columns)`}</option>`).join("");
+    }
+
     function loadWorkbook(file) {
       if (!file) return;
       const isCsv = /\.csv$/i.test(file.name);
@@ -1023,12 +1063,7 @@
           } else {
             workbook = XLSX.read(event.target.result, { type: "array", cellDates: true });
           }
-          $("sheet-select").disabled = false;
-          $("sheet-select").innerHTML = workbook.SheetNames.map(name => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("");
-          $("header-row").disabled = false;
-          const sheet = workbook.Sheets[workbook.SheetNames[0]];
-          const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
-          $("header-row").innerHTML = matrix.slice(0, 10).map((line, index) => `<option value="${index}">Row ${index + 1}${index === 0 ? " (Column Names)" : ` (${line.filter(Boolean).length} columns)`}</option>`).join("");
+          populateWorkbookControls(workbook);
           parseSheet();
         } catch (error) {
           pendingRows = null;
@@ -1043,6 +1078,91 @@
         showToast("Unable to read the selected file.");
       };
       isCsv ? reader.readAsText(file) : reader.readAsArrayBuffer(file);
+    }
+
+    function saveOnlineSourceSettings(url, interval) {
+      try {
+        localStorage.setItem(onlineSourceUrlKey, url);
+        localStorage.setItem(onlineRefreshIntervalKey, interval);
+        return true;
+      } catch (error) {
+        console.error("Could not save online source settings.", error);
+        $("online-source-status").textContent = "Connected for this session, but the settings could not be saved in this browser.";
+        return false;
+      }
+    }
+
+    function startOnlineRefreshSchedule() {
+      clearInterval(onlineRefreshTimer);
+      const url = onlineSourceUrl;
+      if (!url) return;
+      const interval = Number($("online-refresh-interval").value);
+      onlineRefreshTimer = setInterval(() => refreshOnlineSource(url), interval * 60 * 1000);
+    }
+
+    async function refreshOnlineSource(url = onlineSourceUrl) {
+      if (!url || onlineRefreshInProgress) {
+        if (!url) $("online-source-status").textContent = "Save and connect a URL before refreshing.";
+        return;
+      }
+      if (!window.XLSX) {
+        $("online-source-status").textContent = "Excel support could not load. Check your internet connection and try again.";
+        return;
+      }
+      onlineRefreshInProgress = true;
+      $("refresh-online-source").disabled = true;
+      $("connect-online-source").disabled = true;
+      $("online-source-status").textContent = "Loading the online workbook…";
+      try {
+        const response = await fetch(url, { cache: "no-store" });
+        if (!response.ok) throw new Error(`The file server returned HTTP ${response.status}.`);
+        const data = await response.arrayBuffer();
+        const book = XLSX.read(data, { type: "array", cellDates: true });
+        if (!book.SheetNames.length) throw new Error("The workbook does not contain any worksheets.");
+        workbook = book;
+        populateWorkbookControls(workbook, true);
+        parseSheet();
+        if (!pendingRows?.length) throw new Error("No valid records were found. Check the worksheet and required columns.");
+        const importedRows = pendingRows;
+        pendingRows = null;
+        applyImportedRows(importedRows, "online workbook", false);
+        $("online-source-status").textContent = `Updated from the online workbook at ${new Date().toLocaleTimeString()}.`;
+      } catch (error) {
+        console.error("Could not refresh the online workbook.", error);
+        $("online-source-status").textContent = `Refresh failed: ${error.message} The dashboard is still showing the last successful data.`;
+        $("file-status").textContent = `Online sync failed; dashboard data was not changed (${rows.length} saved records).`;
+        renderImportPreview();
+      } finally {
+        onlineRefreshInProgress = false;
+        $("refresh-online-source").disabled = false;
+        $("connect-online-source").disabled = false;
+      }
+    }
+
+    function applyImportedRows(importedRows, sourceName, navigateToDashboard = true) {
+      rows = importedRows;
+      let saved = true;
+      try {
+        localStorage.setItem(storedRowsKey, JSON.stringify(rows));
+      } catch (error) {
+        saved = false;
+        console.error("Dashboard data was updated for this session but could not be saved.", error);
+      }
+      $("file-status").textContent = saved ? `Dashboard updated and saved with ${rows.length} records from ${sourceName}.` : `Dashboard updated for this session with ${rows.length} records; it could not be saved for reload.`;
+      showToast(saved ? `Dashboard updated with ${rows.length} records.` : "Dashboard updated for this session but could not be saved for reload.");
+      if (navigateToDashboard) {
+        $("operator-search").value = "";
+        $("operator-start").value = "";
+        $("operator-end").value = "";
+        $("weekly-operator-search").value = "";
+        setWeeklyDateDefaults();
+        goToPage("dashboard");
+      } else {
+        const maxWeek = Math.max(0, weeksInRange(filteredByWeeklyDate()).length - 1);
+        $("through-week").max = String(maxWeek);
+        if (Number($("through-week").value) > maxWeek) $("through-week").value = String(maxWeek);
+        renderAll();
+      }
     }
 
     function downloadTemplate() {
@@ -1088,23 +1208,37 @@
     $("download-template").addEventListener("click", downloadTemplate);
     $("apply-import").addEventListener("click", () => {
       if (!pendingRows?.length) return;
-      rows = pendingRows;
+      const importedRows = pendingRows;
       pendingRows = null;
-      let saved = true;
-      try {
-        localStorage.setItem(storedRowsKey, JSON.stringify(rows));
-      } catch (error) {
-        saved = false;
-        console.error("Dashboard data was updated for this session but could not be saved.", error);
+      applyImportedRows(importedRows, "uploaded workbook");
+    });
+    $("connect-online-source").addEventListener("click", () => {
+      const url = $("online-source-url").value.trim();
+      if (!url) {
+        $("online-source-status").textContent = "Enter a public direct-download URL first.";
+        $("online-source-url").focus();
+        return;
       }
-      $("operator-search").value = "";
-      $("operator-start").value = "";
-      $("operator-end").value = "";
-      $("weekly-operator-search").value = "";
-      setWeeklyDateDefaults();
-      $("file-status").textContent = saved ? `Dashboard updated and saved with ${rows.length} records.` : `Dashboard updated for this session with ${rows.length} records; it could not be saved for reload.`;
-      showToast(saved ? `Dashboard updated and saved with ${rows.length} records.` : "Dashboard updated for this session but could not be saved for reload.");
-      goToPage("dashboard");
+      try {
+        const parsedUrl = new URL(url);
+        if (!["http:", "https:"].includes(parsedUrl.protocol)) throw new Error("Use an http or https URL.");
+        if (parsedUrl.hostname === "1drv.ms") parsedUrl.searchParams.set("download", "1");
+        onlineSourceUrl = parsedUrl.toString();
+      } catch (error) {
+        $("online-source-status").textContent = `Invalid URL. ${error.message}`;
+        return;
+      }
+      $("online-source-url").value = onlineSourceUrl;
+      saveOnlineSourceSettings(onlineSourceUrl, $("online-refresh-interval").value);
+      startOnlineRefreshSchedule();
+      refreshOnlineSource(onlineSourceUrl);
+    });
+    $("refresh-online-source").addEventListener("click", () => refreshOnlineSource());
+    $("online-refresh-interval").addEventListener("change", () => {
+      if (onlineSourceUrl) {
+        saveOnlineSourceSettings(onlineSourceUrl, $("online-refresh-interval").value);
+        startOnlineRefreshSchedule();
+      }
     });
     const dropZone = $("drop-zone");
     ["dragenter", "dragover"].forEach(name => dropZone.addEventListener(name, event => { event.preventDefault(); dropZone.classList.add("dragging"); }));
@@ -1130,6 +1264,19 @@
     $("mapping-grid").innerHTML = mappingFields.map(([label, key]) => `<div class="mapping-item"><span><small>${label}</small><br>${escapeHtml(snapshotSchema[key])}</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m5 12 4 4L19 6"/></svg></div>`).join("");
     setWeeklyDateDefaults();
     renderAll();
+    try {
+      $("online-source-url").value = localStorage.getItem(onlineSourceUrlKey) || "";
+      onlineSourceUrl = $("online-source-url").value;
+      const savedInterval = localStorage.getItem(onlineRefreshIntervalKey);
+      if (["1", "5", "15", "30", "1440"].includes(savedInterval)) $("online-refresh-interval").value = savedInterval;
+      if (onlineSourceUrl) {
+        startOnlineRefreshSchedule();
+        refreshOnlineSource(onlineSourceUrl);
+      }
+    } catch (error) {
+      console.error("Could not load online source settings.", error);
+      $("online-source-status").textContent = "Could not read saved online source settings from this browser.";
+    }
   </script>
 </body>
 </html>
