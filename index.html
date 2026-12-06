@@ -543,7 +543,7 @@
               </select>
               <button class="button" id="refresh-online-source" type="button">Refresh now</button>
             </div>
-            <div class="online-source-status" id="online-source-status" role="status">Use a public direct-download link that allows browser access. Your URL stays in this browser.</div>
+            <div class="online-source-status" id="online-source-status" role="status">Use a public OneDrive or SharePoint workbook link. Private links that require sign-in are not supported.</div>
           </div>
           <input class="sr-only" id="workbook-input" type="file" accept=".xlsx,.xls,.csv">
           <label class="drop-zone" id="drop-zone" for="workbook-input">
@@ -556,7 +556,7 @@
             <label class="control-group">Header row<select class="select" id="header-row" disabled><option value="0">Row 1 (Column Names)</option></select></label>
           </div>
           <div class="file-status" id="file-status" role="status">Loaded the attached CSV snapshot. Upload a newer export to refresh the dashboard.</div>
-          <div class="notice">Your file is read in your browser and is not uploaded to a server. Summary workbooks need Date, Operator, Issue Type, Total Audits and Total Mistakes. Record-level exports with Date, user_email and Issue Type are also supported; each row counts as one audit. Rows marked “-” are excluded.</div>
+          <div class="notice">Online workbooks are fetched through this site's Netlify function to avoid browser CORS restrictions; only public OneDrive or SharePoint links are supported. Uploaded files are read in your browser. Summary workbooks need Date, Operator, Issue Type, Total Audits and Total Mistakes. Record-level exports with Date, user_email and Issue Type are also supported; each row counts as one audit. Rows marked “-” are excluded.</div>
         </article>
         <article class="panel mapping-panel">
           <div class="mapping-top"><div><h2>Detected schema &amp; summary</h2><div class="section-note" id="schema-description">Loaded from Book 1 (Sheet1).csv. Each CSV row represents one audit.</div></div><span class="success-badge" id="mapping-status">CSV snapshot loaded</span></div>
@@ -1114,8 +1114,20 @@
       $("connect-online-source").disabled = true;
       $("online-source-status").textContent = "Loading the online workbook…";
       try {
-        const response = await fetch(url, { cache: "no-store" });
-        if (!response.ok) throw new Error(`The file server returned HTTP ${response.status}.`);
+        const requestUrl = window.location.protocol === "file:"
+          ? url
+          : `/.netlify/functions/workbook?url=${encodeURIComponent(url)}`;
+        const response = await fetch(requestUrl, { cache: "no-store" });
+        if (!response.ok) {
+          let message = `The file server returned HTTP ${response.status}.`;
+          try {
+            const result = await response.json();
+            if (result.message) message = result.message;
+          } catch (error) {
+            console.error("Could not read the online workbook error response.", error);
+          }
+          throw new Error(message);
+        }
         const data = await response.arrayBuffer();
         const book = XLSX.read(data, { type: "array", cellDates: true });
         if (!book.SheetNames.length) throw new Error("The workbook does not contain any worksheets.");
